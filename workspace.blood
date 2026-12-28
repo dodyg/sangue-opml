@@ -1,0 +1,5 @@
+/// The OPML library at the root, the CLI and runnable examples, plus the
+/// vendored sangue-xml dependency (git submodule) as a workspace member.
+Workspace {
+    members: [".", "cli", "examples", "vendor/sangue-xml"]
+}

@@ -1,0 +1,15 @@
+/// sangue_opml 0.1.0: a pure-Blood OPML 2.0 parser and writer.
+///
+/// Library package (namespace `sangue.opml`): `caps: []`, no FFI, no I/O.
+/// XML parsing is done by the `sangue_xml` dependency; OPML is written with
+/// this package's own escaping helpers. Public entry points are `parse`,
+/// `parse_bytes`, `parse_with`, `parse_bytes_with`, `write`, and
+/// `write_with`; the `Document` / `Head` / `Outline` model preserves
+/// unknown attributes and extension head elements for round trips.
+Package {
+    name: "sangue_opml"
+    version: "0.1.0"
+    src: "."
+    caps: []
+    deps: [Dep { name: "sangue_xml" }]
+}

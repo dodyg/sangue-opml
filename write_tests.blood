@@ -1,0 +1,132 @@
+/// Unit tests for the OPML 2.0 writer and round trips.
+namespace sangue.opml
+
+test "writes a minimal document with declaration and tabs" {
+    let doc: Document = Document.new()
+    let out: str = write(doc)
+    assert out == "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n\t<head/>\n\t<body/>\n</opml>"
+}
+
+test "compact mode without declaration writes one line" {
+    let doc: Document = Document.new()
+    let out: str = write_with(doc, WriteOptions { declaration: false, pretty: false })
+    assert out == "<opml version=\"2.0\"><head/><body/></opml>"
+}
+
+test "writes head fields, outlines, and attributes in canonical order" {
+    let head: Head = Head {
+        title: .Some("T")
+        date_created: .Some("Wed, 01 Mar 2006 14:29:09 GMT")
+        owner_name: .Some("Owner")
+        docs: .Some("http://opml.org/spec2.opml")
+        expansion_state: .Some([1u32, 4u32])
+        vert_scroll_state: .Some(2i64)
+        window_top: .Some(-10i64)
+        extra: [HeadElement { name: "description", value: "extra" }]
+    }
+    let feed: Outline = Outline {
+        text: "Feed"
+        kind: .Some("rss")
+        is_comment: .Some(true)
+        is_breakpoint: .Some(false)
+        created: .Some("Tue, 12 Jul 2005 23:56:35 GMT")
+        category: .Some("/Tech")
+        description: .Some("Desc")
+        xml_url: .Some("https://example.com/feed.xml")
+        html_url: .Some("https://example.com/")
+        url: .Some("https://example.com/url")
+        language: .Some("en")
+        title: .Some("Feed title")
+        version: .Some("RSS2")
+        attributes: [Attribute { name: "custom", value: "v" }]
+    }
+    let news: Outline = Outline { text: "News", children: [feed] }
+    let doc: Document = Document { version: "2.0", head: head, body: [news] }
+    let out: str = write(doc)
+    let want: str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n\t<head>\n\t\t<title>T</title>\n\t\t<dateCreated>Wed, 01 Mar 2006 14:29:09 GMT</dateCreated>\n\t\t<ownerName>Owner</ownerName>\n\t\t<docs>http://opml.org/spec2.opml</docs>\n\t\t<expansionState>1,4</expansionState>\n\t\t<vertScrollState>2</vertScrollState>\n\t\t<windowTop>-10</windowTop>\n\t\t<description>extra</description>\n\t</head>\n\t<body>\n\t\t<outline text=\"News\">\n\t\t\t<outline text=\"Feed\" type=\"rss\" isComment=\"true\" isBreakpoint=\"false\" created=\"Tue, 12 Jul 2005 23:56:35 GMT\" category=\"/Tech\" description=\"Desc\" xmlUrl=\"https://example.com/feed.xml\" htmlUrl=\"https://example.com/\" language=\"en\" title=\"Feed title\" version=\"RSS2\" url=\"https://example.com/url\" custom=\"v\"/>\n\t\t</outline>\n\t</body>\n</opml>"
+    assert out == want
+}
+
+test "parse, write, parse is lossless for a full document" {
+    let src: str = "<?xml version=\"1.0\"?><opml version=\"1.1\" vendor=\"acme\"><head><title>T</title><ownerEmail>a@b.c</ownerEmail><dateCreated>Wed, 01 Mar 2006 14:29:09 GMT</dateCreated><expansionState>1, 4</expansionState><windowLeft>-3</windowLeft><vendorExtra>x</vendorExtra></head><body><outline text=\"A &amp; B\" type=\"rss\" xmlUrl=\"https://example.com/f\" custom=\"1\" isComment=\"true\"><outline text=\"Child\" anyAttr=\"2\"/></outline><outline text=\"Leaf\"/></body></opml>"
+    let doc1: Document = parse(src)?
+    let out1: str = write(doc1)
+    let doc2: Document = parse(out1)?
+    assert doc2 == doc1
+    let out2: str = write(doc2)
+    assert out2 == out1
+    assert doc2.version == "1.1"
+    assert doc2.attributes.len() == 1u64 && doc2.attributes[0].name == "vendor" && doc2.attributes[0].value == "acme"
+}
+
+test "escapes markup, quotes, and whitespace; drops characters XML forbids" {
+    let text: str = "A & B < C > D \"q\" 's'\nline\ttab\r"
+    std.text.push_scalar(mut text, 0u32)
+    text.push("end")
+    let attr: str = "x & <y> \"z\"\n\t\r"
+    let doc: Document = Document {
+        body: [Outline { text: text, description: .Some(attr) }]
+    }
+    let out: str = write_with(doc, WriteOptions { declaration: false, pretty: false })
+    assert out == "<opml version=\"2.0\"><head/><body><outline text=\"A &amp; B &lt; C &gt; D &quot;q&quot; 's'&#10;line&#9;tab&#13;end\" description=\"x &amp; &lt;y&gt; &quot;z&quot;&#10;&#9;&#13;\"/></body></opml>"
+    let back: Document = parse(out)?
+    assert back.body[0].text == "A & B < C > D \"q\" 's'\nline\ttab\rend"
+    assert back.body[0].description is .Some(a) && a == "x & <y> \"z\"\n\t\r"
+}
+
+test "skips invalid, reserved, and duplicate extension names" {
+    let doc: Document = Document {
+        attributes: [
+            Attribute { name: "bad name", value: "1" }
+            Attribute { name: "version", value: "9.9" }
+            Attribute { name: "xmlns", value: "urn:x" }
+            Attribute { name: "a:b", value: "1" }
+            Attribute { name: "ok", value: "first" }
+            Attribute { name: "ok", value: "second" }
+        ]
+        head: Head {
+            extra: [
+                HeadElement { name: "bad name", value: "x" }
+                HeadElement { name: "good", value: "g" }
+            ]
+        }
+        body: [
+            Outline {
+                text: "a"
+                attributes: [
+                    Attribute { name: "text", value: "dup" }
+                    Attribute { name: "xmlUrl", value: "dup" }
+                    Attribute { name: "fine", value: "f" }
+                    Attribute { name: "fine", value: "again" }
+                    Attribute { name: "9bad", value: "x" }
+                ]
+            }
+        ]
+    }
+    let out: str = write_with(doc, WriteOptions { declaration: false, pretty: false })
+    assert out == "<opml version=\"2.0\" ok=\"first\"><head><good>g</good></head><body><outline text=\"a\" fine=\"f\"/></body></opml>"
+    let back: Document = parse(out)?
+    assert back.attributes.len() == 1u64 && back.attributes[0].name == "ok"
+}
+
+test "preserves non-ASCII text across a round trip" {
+    let doc: Document = Document { body: [Outline { text: "Café 日本語 €" }] }
+    let out: str = write(doc)
+    let back: Document = parse(out)?
+    assert back.body[0].text == "Café 日本語 €"
+    assert back == doc
+}
+
+test "empty outline text is written as an explicit attribute" {
+    let doc: Document = Document { body: [Outline { text: "" }] }
+    let out: str = write_with(doc, WriteOptions { declaration: false, pretty: false })
+    assert out == "<opml version=\"2.0\"><head/><body><outline text=\"\"/></body></opml>"
+    let back: Document = parse(out)?
+    assert back.body[0].text == ""
+}
+
+test "writes version from the model unchanged" {
+    let doc: Document = Document { version: "1.0" }
+    let out: str = write_with(doc, WriteOptions { declaration: false, pretty: false })
+    assert out == "<opml version=\"1.0\"><head/><body/></opml>"
+}

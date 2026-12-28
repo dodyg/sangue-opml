@@ -1,0 +1,203 @@
+/// The OPML 2.0 document model and small navigation helpers.
+namespace sangue.opml
+
+/// Namespace URI for OPML 2.0 elements embedded in other XML formats.
+///
+/// Core OPML 2.0 elements in a standalone document are in no namespace; this
+/// URI is accepted on elements when OPML is embedded in other XML.
+pub const NS_OPML: str = "http://opml.org/spec2"
+
+/// An attribute outside the known OPML 2.0 set, preserved in document order.
+@derive(Eq, Show)
+pub struct Attribute {
+    pub name: str
+    pub value: str
+}
+
+/// A head element outside the known OPML 2.0 set, preserved as its local
+/// name, namespace prefix and URI, and its concatenated text content.
+@derive(Eq, Show)
+pub struct HeadElement {
+    pub name: str
+    pub value: str
+    pub prefix: str = ""
+    pub uri: str = ""
+}
+
+/// The `<head>` metadata of an OPML document.
+///
+/// Dates (`date_created`, `date_modified`, outline `created`) are kept as
+/// their original RFC 822 strings rather than parsed, so they round-trip
+/// exactly. `expansion_state` is the parsed list of line numbers.
+@derive(Eq, Show)
+pub struct Head {
+    pub title: Option<str> = .None
+    pub date_created: Option<str> = .None
+    pub date_modified: Option<str> = .None
+    pub owner_name: Option<str> = .None
+    pub owner_email: Option<str> = .None
+    pub owner_id: Option<str> = .None
+    pub docs: Option<str> = .None
+    pub expansion_state: Option<Vec<u32>> = .None
+    pub vert_scroll_state: Option<i64> = .None
+    pub window_top: Option<i64> = .None
+    pub window_left: Option<i64> = .None
+    pub window_bottom: Option<i64> = .None
+    pub window_right: Option<i64> = .None
+    /// Unknown and extension head elements, in document order.
+    pub extra: Vec<HeadElement> = []
+}
+
+/// An empty `<head>`.
+pub fn Head.empty() -> Head {
+    Head {}
+}
+
+/// An `<outline>` element.
+///
+/// `text` is the required display text. `kind` is the `type` attribute
+/// (`rss`, `link`, `include`, or an extension value); its value is
+/// case-insensitive. Attribute values are XML-decoded text and are not
+/// HTML-decoded, because OPML allows encoded HTML markup inside `text`.
+@derive(Eq, Show)
+pub struct Outline {
+    pub text: str
+    pub kind: Option<str> = .None
+    pub is_comment: Option<bool> = .None
+    pub is_breakpoint: Option<bool> = .None
+    pub created: Option<str> = .None
+    pub category: Option<str> = .None
+    pub description: Option<str> = .None
+    pub xml_url: Option<str> = .None
+    pub html_url: Option<str> = .None
+    pub url: Option<str> = .None
+    pub language: Option<str> = .None
+    pub title: Option<str> = .None
+    pub version: Option<str> = .None
+    /// Unknown attributes on this outline, in document order.
+    pub attributes: Vec<Attribute> = []
+    /// Nested outlines, in document order.
+    pub children: Vec<Outline> = []
+}
+
+/// An outline with only its required `text` set.
+pub fn Outline.new(text: str) -> Outline {
+    Outline { text: text.clone() }
+}
+
+/// An OPML 2.0 document.
+///
+/// `version` is the `version` attribute of `<opml>` (`1.0`, `1.1`, or
+/// `2.0`); a lenient parse of a document without one normalizes it to
+/// `2.0`. `attributes` holds unknown attributes of `<opml>`, in document
+/// order.
+@derive(Eq, Show)
+pub struct Document {
+    pub version: str = "2.0"
+    pub head: Head = Head {}
+    pub body: Vec<Outline> = []
+    pub attributes: Vec<Attribute> = []
+}
+
+/// An empty OPML 2.0 document.
+pub fn Document.new() -> Document {
+    Document {}
+}
+
+/// Whether the `type` attribute of `o` equals `kind`, ignoring ASCII case.
+pub fn Outline.type_is(o: Outline, kind: str) -> bool {
+    if o.kind is .Some(t) {
+        return eq_ignore_ascii_case(t, kind)
+    }
+    false
+}
+
+/// Whether `o` is a subscription outline (`type="rss"`, any case).
+pub fn Outline.is_rss(o: Outline) -> bool {
+    o.type_is("rss")
+}
+
+/// Whether `o` is a link outline (`type="link"`, any case).
+pub fn Outline.is_link(o: Outline) -> bool {
+    o.type_is("link")
+}
+
+/// Whether `o` is an include outline (`type="include"`, any case).
+pub fn Outline.is_include(o: Outline) -> bool {
+    o.type_is("include")
+}
+
+/// The `category` attribute of `o` split on commas, each item trimmed;
+/// empty items are dropped.
+pub fn Outline.categories(o: Outline) -> Vec<str> {
+    let out: Vec<str> = []
+    if o.category is .Some(raw) {
+        for part in raw.split(",") {
+            let p: str = part.trim().clone()
+            if p.len() > 0u64 {
+                out.push(p)
+            }
+        }
+    }
+    out
+}
+
+/// The number of `<outline>` elements in `d`, at every depth.
+pub fn Document.outline_count(d: Document) -> u64 {
+    let n: u64 = 0u64
+    for o in d.body {
+        n += outline_count_in(o)
+    }
+    n
+}
+
+/// The `xmlUrl` of every subscription outline (`type="rss"`, any case) in
+/// \d, depth-first and in document order.
+pub fn Document.rss_urls(d: Document) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in d.body {
+        push_rss_urls(mut out, o)
+    }
+    out
+}
+
+priv fn outline_count_in(o: Outline) -> u64 {
+    let n: u64 = 1u64
+    for c in o.children {
+        n += outline_count_in(c)
+    }
+    n
+}
+
+priv fn push_rss_urls(mut out: Vec<str>, o: Outline) {
+    if o.type_is("rss") {
+        if o.xml_url is .Some(u) {
+            out.push(u.clone())
+        }
+    }
+    for c in o.children {
+        push_rss_urls(mut out, c)
+    }
+}
+
+/// ASCII case-insensitive equality, for the case-insensitive `type` value.
+priv fn eq_ignore_ascii_case(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    if ab.len != bb.len {
+        return false
+    }
+    for i in 0..ab.len {
+        if lower_ascii(ab[i]) != lower_ascii(bb[i]) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn lower_ascii(c: u8) -> u8 {
+    if c >= 0x41u8 && c <= 0x5Au8 {
+        return (c - 0x41u8) + 0x61u8
+    }
+    c
+}

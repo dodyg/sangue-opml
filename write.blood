@@ -1,0 +1,271 @@
+/// Public writer entry points: serialize a `Document` as OPML 2.0 XML.
+namespace sangue.opml
+
+/// Writes `doc` as an OPML 2.0 document with the default options.
+pub fn write(doc: Document) -> str {
+    write_with(doc, WriteOptions {})
+}
+
+/// Writes `doc` as an OPML 2.0 document.
+///
+/// Core elements are written without a namespace, as OPML 2.0 requires for
+/// backward compatibility. Unknown attributes and head elements from the
+/// model are preserved when their names are valid, unprefixed XML names;
+/// invalid or duplicate names are skipped so the output is well-formed.
+pub fn write_with(doc: Document, options: WriteOptions) -> str {
+    let out: str = std.text.with_capacity(1024u64)
+    if options.declaration {
+        out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+        if options.pretty {
+            out.push("\n")
+        }
+    }
+    out.push("<opml version=\"")
+    push_attr(mut out, doc.version)
+    out.push("\"")
+    write_root_attributes(mut out, doc.attributes)
+    out.push(">")
+    write_head(mut out, doc.head, options)
+    write_body(mut out, doc.body, options)
+    if options.pretty {
+        out.push("\n")
+    }
+    out.push("</opml>")
+    out
+}
+
+/// Appends the newline and tab indentation for an element at `depth`.
+priv fn newline_indent(mut out: str, depth: u32, options: WriteOptions) {
+    if options.pretty {
+        out.push("\n")
+        let i: u32 = 0u32
+        while i < depth {
+            out.push("\t")
+            i += 1u32
+        }
+    }
+}
+
+priv fn write_root_attributes(mut out: str, attrs: Vec<Attribute>) {
+    let i: u64 = 0u64
+    let n: u64 = attrs.len()
+    while i < n {
+        if attrs.get_view(i) is .Some(a) {
+            let name: str = a.name.clone()
+            let ok: bool = is_element_name(name) && name != "version" && name != "xmlns" && !attr_name_seen(attrs, i, name)
+            if ok {
+                push_req_attr(mut out, name, a.value.clone())
+            }
+        }
+        i += 1u64
+    }
+}
+
+/// Whether an earlier element of `attrs` has local name `name`.
+priv fn attr_name_seen(attrs: Vec<Attribute>, before: u64, name: str) -> bool {
+    let i: u64 = 0u64
+    while i < before {
+        if attrs.get_view(i) is .Some(a) {
+            if a.name == name {
+                return true
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn head_is_empty(h: Head) -> bool {
+    h.title.is_none() && h.date_created.is_none() && h.date_modified.is_none()
+        && h.owner_name.is_none() && h.owner_email.is_none() && h.owner_id.is_none()
+        && h.docs.is_none() && h.expansion_state.is_none()
+        && h.vert_scroll_state.is_none() && h.window_top.is_none()
+        && h.window_left.is_none() && h.window_bottom.is_none()
+        && h.window_right.is_none() && h.extra.is_empty()
+}
+
+priv fn write_head(mut out: str, head: Head, options: WriteOptions) {
+    newline_indent(mut out, 1u32, options)
+    if head_is_empty(head) {
+        out.push("<head/>")
+        return
+    }
+    out.push("<head>")
+    write_head_text(mut out, "title", head.title, options)
+    write_head_text(mut out, "dateCreated", head.date_created, options)
+    write_head_text(mut out, "dateModified", head.date_modified, options)
+    write_head_text(mut out, "ownerName", head.owner_name, options)
+    write_head_text(mut out, "ownerEmail", head.owner_email, options)
+    write_head_text(mut out, "ownerId", head.owner_id, options)
+    write_head_text(mut out, "docs", head.docs, options)
+    if head.expansion_state is .Some(lines) {
+        newline_indent(mut out, 2u32, options)
+        out.push("<expansionState>")
+        let first: bool = true
+        for line in lines {
+            if !first {
+                out.push(",")
+            }
+            std.text.push_u64(mut out, line.to_u64())
+            first = false
+        }
+        out.push("</expansionState>")
+    }
+    write_head_i64(mut out, "vertScrollState", head.vert_scroll_state, options)
+    write_head_i64(mut out, "windowTop", head.window_top, options)
+    write_head_i64(mut out, "windowLeft", head.window_left, options)
+    write_head_i64(mut out, "windowBottom", head.window_bottom, options)
+    write_head_i64(mut out, "windowRight", head.window_right, options)
+    for e in head.extra {
+        write_head_extra(mut out, e, options)
+    }
+    newline_indent(mut out, 1u32, options)
+    out.push("</head>")
+}
+
+/// The XML namespace bound to the reserved `xml` prefix.
+const NS_XML: str = "http://www.w3.org/XML/1998/namespace"
+
+/// Appends an extension head element, regenerating its namespace declaration.
+/// Elements whose names or prefix are invalid XML names, or whose namespace
+/// is unusable, are skipped so the output stays well-formed.
+priv fn write_head_extra(mut out: str, e: HeadElement, options: WriteOptions) {
+    if !is_element_name(e.name) {
+        return
+    }
+    if e.prefix.len() > 0u64 {
+        if !is_element_name(e.prefix) || e.prefix == "xmlns" || e.uri.len() == 0u64 {
+            return
+        }
+        if e.prefix == "xml" && e.uri != NS_XML {
+            return
+        }
+        newline_indent(mut out, 2u32, options)
+        out.push("<")
+        out.push(e.prefix)
+        out.push(":")
+        out.push(e.name)
+        if !(e.prefix == "xml" && e.uri == NS_XML) {
+            out.push(" xmlns:")
+            out.push(e.prefix)
+            out.push("=\"")
+            push_attr(mut out, e.uri)
+            out.push("\"")
+        }
+        out.push(">")
+        push_text(mut out, e.value)
+        out.push("</")
+        out.push(e.prefix)
+        out.push(":")
+        out.push(e.name)
+        out.push(">")
+    } else if e.uri.len() > 0u64 {
+        newline_indent(mut out, 2u32, options)
+        out.push("<")
+        out.push(e.name)
+        out.push(" xmlns=\"")
+        push_attr(mut out, e.uri)
+        out.push("\">")
+        push_text(mut out, e.value)
+        out.push("</")
+        out.push(e.name)
+        out.push(">")
+    } else {
+        newline_indent(mut out, 2u32, options)
+        push_element_text(mut out, e.name, e.value)
+    }
+}
+
+priv fn write_head_text(mut out: str, name: str, value: Option<str>, options: WriteOptions) {
+    if value is .Some(v) {
+        newline_indent(mut out, 2u32, options)
+        push_element_text(mut out, name, v)
+    }
+}
+
+priv fn write_head_i64(mut out: str, name: str, value: Option<i64>, options: WriteOptions) {
+    if value is .Some(v) {
+        newline_indent(mut out, 2u32, options)
+        out.push("<")
+        out.push(name)
+        out.push(">")
+        std.text.push_i64(mut out, v)
+        out.push("</")
+        out.push(name)
+        out.push(">")
+    }
+}
+
+priv fn write_body(mut out: str, body: Vec<Outline>, options: WriteOptions) {
+    newline_indent(mut out, 1u32, options)
+    if body.is_empty() {
+        out.push("<body/>")
+        return
+    }
+    out.push("<body>")
+    for o in body {
+        write_outline(mut out, o, 2u32, options)
+    }
+    newline_indent(mut out, 1u32, options)
+    out.push("</body>")
+}
+
+priv fn write_outline(mut out: str, o: Outline, depth: u32, options: WriteOptions) {
+    newline_indent(mut out, depth, options)
+    out.push("<outline")
+    push_req_attr(mut out, "text", o.text)
+    push_opt_attr(mut out, "type", o.kind)
+    push_opt_bool_attr(mut out, "isComment", o.is_comment)
+    push_opt_bool_attr(mut out, "isBreakpoint", o.is_breakpoint)
+    push_opt_attr(mut out, "created", o.created)
+    push_opt_attr(mut out, "category", o.category)
+    push_opt_attr(mut out, "description", o.description)
+    push_opt_attr(mut out, "xmlUrl", o.xml_url)
+    push_opt_attr(mut out, "htmlUrl", o.html_url)
+    push_opt_attr(mut out, "language", o.language)
+    push_opt_attr(mut out, "title", o.title)
+    push_opt_attr(mut out, "version", o.version)
+    push_opt_attr(mut out, "url", o.url)
+    write_outline_attributes(mut out, o.attributes)
+    if o.children.is_empty() {
+        out.push("/>")
+        return
+    }
+    out.push(">")
+    for child in o.children {
+        write_outline(mut out, child, depth + 1u32, options)
+    }
+    newline_indent(mut out, depth, options)
+    out.push("</outline>")
+}
+
+/// Appends unknown outline attributes, skipping invalid names, known OPML
+/// attribute names, and duplicates.
+priv fn write_outline_attributes(mut out: str, attrs: Vec<Attribute>) {
+    let i: u64 = 0u64
+    let n: u64 = attrs.len()
+    while i < n {
+        if attrs.get_view(i) is .Some(a) {
+            let name: str = a.name.clone()
+            let ok: bool = is_element_name(name) && !is_outline_attr_name(name) && !attr_name_seen(attrs, i, name)
+            if ok {
+                push_req_attr(mut out, name, a.value.clone())
+            }
+        }
+        i += 1u64
+    }
+}
+
+/// Whether `name` is an attribute the writer emits from a typed field.
+priv fn is_outline_attr_name(name: str) -> bool {
+    if name == "text" || name == "type" || name == "isComment" || name == "isBreakpoint" {
+        return true
+    }
+    if name == "created" || name == "category" || name == "description" || name == "xmlUrl" {
+        return true
+    }
+    if name == "htmlUrl" || name == "url" || name == "language" || name == "title" || name == "version" {
+        return true
+    }
+    false
+}
