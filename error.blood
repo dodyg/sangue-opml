@@ -1,0 +1,84 @@
+/// Error codes and positioned diagnostics for OPML parsing.
+namespace sangue.opml
+
+/// Which limit was exceeded, either by this layer or by `sangue.xml`.
+@repr(u8)
+@derive(Copy, Eq, Show)
+pub enum LimitKind {
+    InputBytes
+    Depth
+    Nodes
+    Attributes
+    NameBytes
+    TokenBytes
+    EntityDepth
+    EntityDeclarations
+    EntityExpansion
+    Outlines
+    OutlineAttributes
+    FieldBytes
+}
+
+/// Classification of an OPML parse failure.
+@derive(Copy, Eq, Show)
+pub enum ErrorCode {
+    /// An encoding or XML `Char` failure from `sangue.xml`.
+    Encoding { xml: sangue.xml.ErrorCode }
+    /// An XML well-formedness, namespace, or DTD syntax failure from `sangue.xml`.
+    Xml { xml: sangue.xml.ErrorCode }
+    /// An external or unresolved entity reference (`SkippedEntity` or `.Forbid`).
+    ExternalEntity
+    /// A DOCTYPE declaration appeared while `reject_doctype` is on.
+    DtdForbidden
+    /// The root element is not `<opml>`.
+    NotOpml
+    /// A `strict` document has no `version` attribute on `<opml>`.
+    MissingVersion
+    /// A `strict` document has a version other than `1.0`, `1.1`, or `2.0`.
+    UnsupportedVersion
+    /// A `strict` document has no `<head>` element.
+    MissingHead
+    /// The document has no `<body>` element.
+    MissingBody
+    /// A `strict` document has an empty `<body>`.
+    EmptyBody
+    /// A `strict` element repeats `<head>`, `<body>`, or a head sub-element.
+    DuplicateElement
+    /// A `strict` document has a head sub-element not defined by OPML 2.0.
+    UnknownHeadElement
+    /// A `strict` document has an element where OPML 2.0 allows only `<outline>`.
+    UnexpectedElement
+    /// A `strict` outline has no `text` attribute.
+    MissingText
+    /// A `strict` outline of type `rss`, `link`, or `include` lacks a required attribute.
+    MissingAttribute
+    /// A `strict` attribute or head value is malformed.
+    InvalidAttribute
+    /// A configured limit was exceeded.
+    LimitExceeded { limit: LimitKind }
+}
+
+/// An OPML parse diagnostic.
+///
+/// `offset` is a 0-based byte offset into the normalized document text that
+/// `sangue.xml` parsed (BOM removed, line endings LF, UTF-8); `line` and
+/// `column` are 1-based.
+@derive(Eq)
+pub struct Error {
+    pub code: ErrorCode
+    pub offset: u64
+    pub line: u64
+    pub column: u64
+    pub message: str
+}
+
+impl std.Show for Error {
+    fn show(e: Self, mut s: str) {
+        s.push("line ")
+        s.push_u64(e.line)
+        s.push(", column ")
+        s.push_u64(e.column)
+        s.push(": ")
+        s.push(e.message)
+    }
+}

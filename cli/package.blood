@@ -1,0 +1,20 @@
+/// The command-line front end for sangue-opml: check, format, subscriptions,
+/// and bench.
+///
+/// Entry: sangue.opml.cli.main. Capabilities are limited to Fs, Env, and
+/// Stdio for reading input and writing output.
+Package {
+    name: "sangue_opml.cli"
+    version: "0.1.0"
+    src: "."
+    entry: "sangue.opml.cli.main"
+    deps: [Dep { name: "sangue_opml" }]
+    caps: [.Fs, .Env, .Stdio]
+    test_caps: [.Fs, .Env, .Stdio]
+    windows: Windows {
+        product: "sangue-opml"
+        description: "OPML 2.0 checker, formatter, subscription lister, and benchmark CLI"
+        company: "Dody Gunawinata"
+        copyright: "Copyright (c) 2026 Dody Gunawinata"
+    }
+}

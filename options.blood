@@ -1,0 +1,57 @@
+/// Parse limits and writer options for OPML.
+namespace sangue.opml
+
+/// Parse limits for untrusted OPML input.
+///
+/// The defaults are a hardened profile: 8 MiB input, XML nesting depth 128,
+/// 200,000 XML nodes, 128 attributes per element, 1 MiB tokens and fields,
+/// no custom entity declarations, external entities forbidden, and DOCTYPE
+/// rejected. Raise a field only when a trusted producer needs it.
+pub struct Options {
+    /// Limits handed to `sangue.xml.parse_bytes_with`.
+    pub xml: sangue.xml.Options = sangue.xml.Options {
+        max_input_bytes: 8_388_608u32
+        max_depth: 128u32
+        max_nodes: 200_000u32
+        max_attributes_per_element: 128u32
+        max_name_bytes: 256u32
+        max_token_bytes: 1_048_576u32
+        max_entity_depth: 8u32
+        max_entity_declarations: 0u32
+        entity_activation_bytes: 262_144u32
+        entity_max_amplification: 20u32
+        max_entity_expansion_bytes: 16_777_216u32
+        external_entities: sangue.xml.ExternalEntities.Forbid
+    }
+    /// Maximum outline nesting depth (a top-level outline is depth 0).
+    pub max_outline_depth: u32 = 128
+    /// Maximum total number of `<outline>` elements in one document.
+    pub max_outlines: u32 = 200_000
+    /// Maximum attributes on one `<outline>` element.
+    pub max_attributes_per_outline: u32 = 128
+    /// Maximum size in bytes of one head value or outline attribute value.
+    pub max_field_bytes: u32 = 1_048_576
+    /// Reject a DOCTYPE declaration in the prolog before XML parsing.
+    pub reject_doctype: bool = true
+    /// Enforce the spec's required elements, required attributes, and value formats.
+    pub strict: bool = false
+}
+
+/// The default hardened parse options.
+pub fn Options.default() -> Options {
+    Options {}
+}
+
+/// Writer options for OPML serialization.
+@derive(Copy)
+pub struct WriteOptions {
+    /// Emit `<?xml version="1.0" encoding="UTF-8"?>` before the document.
+    pub declaration: bool = true
+    /// Emit newlines and tab indentation between elements.
+    pub pretty: bool = true
+}
+
+/// The default writer options.
+pub fn WriteOptions.default() -> WriteOptions {
+    WriteOptions {}
+}

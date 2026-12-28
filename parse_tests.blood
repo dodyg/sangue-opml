@@ -1,0 +1,410 @@
+/// Unit tests for the OPML 2.0 parser.
+namespace sangue.opml
+
+priv fn parse_err_option(src: str) -> Option<Error> {
+    try {
+        let _ = parse(src)?
+        .None
+    } catch {
+        e => .Some(e)
+    }
+}
+
+priv fn parse_err_with(src: str, options: Options) -> Option<Error> {
+    try {
+        let _ = parse_with(src, options)?
+        .None
+    } catch {
+        e => .Some(e)
+    }
+}
+
+priv fn parse_bytes_err_option(bytes: [u8]) -> Option<Error> {
+    try {
+        let _ = parse_bytes(bytes)?
+        .None
+    } catch {
+        e => .Some(e)
+    }
+}
+
+priv fn err_code(src: str) -> ErrorCode {
+    let maybe: Option<Error> = parse_err_option(src)
+    if maybe is .Some(e) {
+        return e.code
+    }
+    ErrorCode.NotOpml
+}
+
+priv fn err_code_with(src: str, options: Options) -> ErrorCode {
+    let maybe: Option<Error> = parse_err_with(src, options)
+    if maybe is .Some(e) {
+        return e.code
+    }
+    ErrorCode.NotOpml
+}
+
+priv fn limit_of(src: str, options: Options) -> Option<LimitKind> {
+    let maybe: Option<Error> = parse_err_with(src, options)
+    if maybe is .Some(e) {
+        return match e.code {
+            .LimitExceeded { limit } => .Some(limit)
+            _ => .None
+        }
+    }
+    .None
+}
+
+priv fn xml_code_of(src: str) -> Option<sangue.xml.ErrorCode> {
+    let maybe: Option<Error> = parse_err_option(src)
+    if maybe is .Some(e) {
+        return match e.code {
+            .Xml { xml } => .Some(xml)
+            .Encoding { xml } => .Some(xml)
+            _ => .None
+        }
+    }
+    .None
+}
+
+const FULL: str = "<?xml version=\"1.0\"?>
+<opml version=\"2.0\">
+  <head>
+    <title>Test outline</title>
+    <dateCreated>Wed, 01 Mar 2006 14:29:09 GMT</dateCreated>
+    <dateModified>Fri, 02 Sep 2022 16:14:23 GMT</dateModified>
+    <ownerName>Dave Winer</ownerName>
+    <ownerEmail>dave@scripting.com</ownerEmail>
+    <ownerId>http://twitter.com/davewiner</ownerId>
+    <docs>http://opml.org/spec2.opml</docs>
+    <expansionState>1, 4, 8</expansionState>
+    <vertScrollState>2</vertScrollState>
+    <windowTop>61</windowTop>
+    <windowLeft>-304</windowLeft>
+    <windowBottom>562</windowBottom>
+    <windowRight>842</windowRight>
+  </head>
+  <body>
+    <outline text=\"News\">
+      <outline text=\"Example Feed\" type=\"rss\" xmlUrl=\"https://example.com/feed.xml\" htmlUrl=\"https://example.com/\" description=\"An example\" language=\"en\" title=\"Example\" version=\"RSS2\" category=\"/Tech/News\" created=\"Tue, 12 Jul 2005 23:56:35 GMT\"/>
+      <outline text=\"Other\" type=\"RSS\" xmlUrl=\"https://example.com/other.xml\" isComment=\"true\" isBreakpoint=\"false\"/>
+    </outline>
+    <outline text=\"Link\" type=\"link\" url=\"https://example.com/page\"/>
+    <outline text=\"Include\" type=\"include\" url=\"https://example.com/other.opml\"/>
+  </body>
+</opml>"
+
+test "parses a full OPML 2.0 document" {
+    let doc: Document = parse(FULL)?
+    assert doc.version == "2.0"
+    assert doc.attributes.is_empty()
+    assert doc.head.title is .Some(t0) && t0 == "Test outline"
+    assert doc.head.date_created is .Some(d0) && d0 == "Wed, 01 Mar 2006 14:29:09 GMT"
+    assert doc.head.date_modified is .Some(d1) && d1 == "Fri, 02 Sep 2022 16:14:23 GMT"
+    assert doc.head.owner_name is .Some(o0) && o0 == "Dave Winer"
+    assert doc.head.owner_email is .Some(o1) && o1 == "dave@scripting.com"
+    assert doc.head.owner_id is .Some(o2) && o2 == "http://twitter.com/davewiner"
+    assert doc.head.docs is .Some(d2) && d2 == "http://opml.org/spec2.opml"
+    assert doc.head.expansion_state is .Some(xs) && xs.len() == 3u64 && xs[0] == 1u32 && xs[1] == 4u32 && xs[2] == 8u32
+    assert doc.head.vert_scroll_state is .Some(2i64)
+    assert doc.head.window_top is .Some(61i64)
+    assert doc.head.window_left is .Some(-304i64)
+    assert doc.head.window_bottom is .Some(562i64)
+    assert doc.head.window_right is .Some(842i64)
+    assert doc.head.extra.is_empty()
+    assert doc.body.len() == 3u64
+    let news = doc.body[0]
+    assert news.text == "News"
+    assert news.children.len() == 2u64
+    let feed = news.children[0]
+    assert feed.text == "Example Feed"
+    assert feed.kind is .Some(k) && k == "rss"
+    assert feed.xml_url is .Some(u0) && u0 == "https://example.com/feed.xml"
+    assert feed.html_url is .Some(u1) && u1 == "https://example.com/"
+    assert feed.description is .Some(u2) && u2 == "An example"
+    assert feed.language is .Some(l0) && l0 == "en"
+    assert feed.title is .Some(tt) && tt == "Example"
+    assert feed.version is .Some(v0) && v0 == "RSS2"
+    assert feed.category is .Some(c0) && c0 == "/Tech/News"
+    assert feed.created is .Some(c1) && c1 == "Tue, 12 Jul 2005 23:56:35 GMT"
+    assert feed.is_comment is .None && feed.is_breakpoint is .None
+    let other = news.children[1]
+    assert other.kind is .Some(k2) && k2 == "RSS"
+    assert other.is_comment is .Some(true)
+    assert other.is_breakpoint is .Some(false)
+    assert doc.outline_count() == 5u64
+}
+
+test "type values are case-insensitive and outlined helpers work" {
+    let doc: Document = parse(FULL)?
+    let news = doc.body[0]
+    let feed = news.children[0]
+    let other = news.children[1]
+    let link = doc.body[1]
+    let include = doc.body[2]
+    assert feed.type_is("rss") && feed.type_is("RSS") && feed.is_rss()
+    assert other.type_is("rss") && other.is_rss()
+    assert link.type_is("link") && link.is_link() && !link.is_rss()
+    assert include.type_is("include") && include.is_include()
+    assert !news.type_is("rss") && !news.is_rss()
+    let urls: Vec<str> = doc.rss_urls()
+    assert urls.len() == 2u64
+    assert urls[0] == "https://example.com/feed.xml"
+    assert urls[1] == "https://example.com/other.xml"
+}
+
+test "real-world unknown head elements and outline attributes are preserved" {
+    let src = "<opml version=\"2.0\"><head><title>states.opml</title><description>The original test outline</description><ownerTwitterScreenName>davewiner</ownerTwitterScreenName><lastCursor>0</lastCursor></head><body><outline text=\"United States\" custom=\"v\"><outline text=\"Alaska\"/></outline></body></opml>"
+    let doc: Document = parse(src)?
+    assert doc.head.title is .Some(t) && t == "states.opml"
+    assert doc.head.extra.len() == 3u64
+    assert doc.head.extra[0].name == "description" && doc.head.extra[0].value == "The original test outline"
+    assert doc.head.extra[1].name == "ownerTwitterScreenName" && doc.head.extra[1].value == "davewiner"
+    assert doc.head.extra[2].name == "lastCursor" && doc.head.extra[2].value == "0"
+    let us = doc.body[0]
+    assert us.attributes.len() == 1u64
+    assert us.attributes[0].name == "custom" && us.attributes[0].value == "v"
+    assert us.children.len() == 1u64 && us.children[0].text == "Alaska"
+}
+
+test "decodes XML entities once and keeps encoded HTML markup literal" {
+    let src = "<opml version=\"2.0\"><head/><body><outline text=\"A &amp;amp; B\"/><outline text=\"NYT &gt; Business\"/><outline text=\"&lt;a href=&quot;x&quot;&gt;hi&lt;/a&gt;\"/></body></opml>"
+    let doc: Document = parse(src)?
+    assert doc.body[0].text == "A &amp; B"
+    assert doc.body[1].text == "NYT > Business"
+    assert doc.body[2].text == "<a href=\"x\">hi</a>"
+}
+
+test "expansionState tolerates whitespace and empty values" {
+    let src1 = "<opml version=\"2.0\"><head><expansionState></expansionState></head><body><outline text=\"a\"/></body></opml>"
+    let doc1: Document = parse(src1)?
+    assert doc1.head.expansion_state is .Some(xs0) && xs0.is_empty()
+    let src2 = "<opml version=\"2.0\"><head><expansionState>1, 6, 13, 16, 18, 20</expansionState></head><body><outline text=\"a\"/></body></opml>"
+    let doc2: Document = parse(src2)?
+    assert doc2.head.expansion_state is .Some(xs1) && xs1.len() == 6u64 && xs1[5] == 20u32
+    let src3 = "<opml version=\"2.0\"><head><title>t</title></head><body><outline text=\"a\"/></body></opml>"
+    let doc3: Document = parse(src3)?
+    assert doc3.head.expansion_state is .None
+}
+
+test "missing text is lenient by default and an error in strict mode" {
+    let src = "<opml version=\"2.0\"><head/><body><outline xmlUrl=\"https://example.com/x\"/></body></opml>"
+    let doc: Document = parse(src)?
+    assert doc.body[0].text == ""
+    let strict: Options = Options { strict: true }
+    assert err_code_with(src, strict) is .MissingText
+}
+
+test "missing version normalizes to 2.0 leniently and fails strictly" {
+    let src = "<opml><head/><body><outline text=\"a\"/></body></opml>"
+    let doc: Document = parse(src)?
+    assert doc.version == "2.0"
+    let strict: Options = Options { strict: true }
+    assert err_code_with(src, strict) is .MissingVersion
+}
+
+test "strict mode accepts 1.0, 1.1, and 2.0 versions and rejects others" {
+    let strict: Options = Options { strict: true }
+    let v10 = "<opml version=\"1.0\"><head/><body><outline text=\"a\"/></body></opml>"
+    let v11 = "<opml version=\"1.1\"><head/><body><outline text=\"a\"/></body></opml>"
+    let v30 = "<opml version=\"3.0\"><head/><body><outline text=\"a\"/></body></opml>"
+    let d10: Document = parse_with(v10, strict)?
+    assert d10.version == "1.0"
+    let d11: Document = parse_with(v11, strict)?
+    assert d11.version == "1.1"
+    assert err_code_with(v30, strict) is .UnsupportedVersion
+    let d30: Document = parse(v30)?
+    assert d30.version == "3.0"
+}
+
+test "missing head is tolerated leniently and an error in strict mode" {
+    let src = "<opml version=\"2.0\"><body><outline text=\"a\"/></body></opml>"
+    let doc: Document = parse(src)?
+    assert doc.head.title is .None && doc.head.extra.is_empty()
+    let strict: Options = Options { strict: true }
+    assert err_code_with(src, strict) is .MissingHead
+}
+
+test "missing body is an error" {
+    let src = "<opml version=\"2.0\"><head/></opml>"
+    assert err_code(src) is .MissingBody
+}
+
+test "non-opml root is rejected" {
+    assert err_code("<rss version=\"2.0\"><channel/></rss>") is .NotOpml
+    assert err_code("<x:opml xmlns:x=\"urn:x\"/>") is .NotOpml
+    assert xml_code_of("") is .Some(c0) && c0 == sangue.xml.ErrorCode.NoRootElement
+    let ns = "<opml xmlns=\"http://opml.org/spec2\" version=\"2.0\"><head/><body><outline text=\"a\"/></body></opml>"
+    let doc: Document = parse(ns)?
+    assert doc.body.len() == 1u64 && doc.body[0].text == "a"
+}
+
+test "strict mode allows namespace-qualified extension head elements" {
+    let src = "<opml version=\"2.0\" xmlns:x=\"urn:x\"><head><x:custom>v</x:custom><plain xmlns=\"urn:y\">w</plain></head><body><outline text=\"a\"/></body></opml>"
+    let strict: Options = Options { strict: true }
+    let doc: Document = parse_with(src, strict)?
+    assert doc.head.extra.len() == 2u64
+    assert doc.head.extra[0].name == "custom" && doc.head.extra[0].value == "v"
+    assert doc.head.extra[0].prefix == "x" && doc.head.extra[0].uri == "urn:x"
+    assert doc.head.extra[1].name == "plain" && doc.head.extra[1].value == "w"
+    assert doc.head.extra[1].prefix == "" && doc.head.extra[1].uri == "urn:y"
+    let out: str = write(doc)
+    let back: Document = parse_with(out, strict)?
+    assert back == doc
+}
+
+test "category helper splits comma-separated categories" {
+    let doc: Document = parse("<opml version=\"2.0\"><head/><body><outline text=\"a\" category=\"/Harvard/Berkman, /Politics, tag\"/><outline text=\"b\"/></body></opml>")?
+    let cats: Vec<str> = doc.body[0].categories()
+    assert cats.len() == 3u64
+    assert cats[0] == "/Harvard/Berkman"
+    assert cats[1] == "/Politics"
+    assert cats[2] == "tag"
+    assert doc.body[1].categories().is_empty()
+}
+
+test "malformed XML maps to Xml and Encoding codes" {
+    let mismatched = "<opml version=\"2.0\"><head/><body></opml>"
+    assert xml_code_of(mismatched) is .Some(c0) && c0 == sangue.xml.ErrorCode.MismatchedTag
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(32u64)
+    b.push_str("<opml")
+    b.push_byte(0xFFu8)
+    b.push_str("/><body/>")
+    let bad: Option<Error> = parse_bytes_err_option(b.view_of())
+    if bad is .Some(e) {
+        assert e.code is .Encoding { xml: c1 } && c1 == sangue.xml.ErrorCode.InvalidUtf8
+    } else {
+        assert false
+    }
+}
+
+test "DOCTYPE is rejected by default and internal entities work when allowed" {
+    let src = "<?xml version=\"1.0\"?><!DOCTYPE opml [<!ENTITY hi \"Hello\">]><opml version=\"2.0\"><head/><body><outline text=\"&hi;\"/></body></opml>"
+    assert err_code(src) is .DtdForbidden
+    let opts: Options = Options { reject_doctype: false, xml: sangue.xml.Options { max_entity_declarations: 8u32 } }
+    let doc: Document = parse_with(src, opts)?
+    assert doc.body[0].text == "Hello"
+}
+
+test "billion laughs entity expansion is stopped by the XML budget" {
+    let src = "<?xml version=\"1.0\"?><!DOCTYPE opml [<!ENTITY a \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"><!ENTITY b \"&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;\"><!ENTITY c \"&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;\"><!ENTITY d \"&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;\">]><opml version=\"2.0\"><head/><body><outline text=\"&d;\"/></body></opml>"
+    let opts: Options = Options { reject_doctype: false, xml: sangue.xml.Options { max_entity_declarations: 16u32, entity_max_amplification: 20u32, entity_activation_bytes: 64u32 } }
+    let maybe: Option<Error> = parse_err_with(src, opts)
+    if maybe is .Some(e) {
+        assert e.code is .LimitExceeded { limit: l } && (l == LimitKind.EntityExpansion || l == LimitKind.EntityDepth)
+    } else {
+        assert false
+    }
+}
+
+test "external entities are refused" {
+    let src = "<?xml version=\"1.0\"?><!DOCTYPE opml [<!ENTITY ext SYSTEM \"file:///etc/passwd\">]><opml version=\"2.0\"><head/><body><outline text=\"&ext;\"/></body></opml>"
+    let opts: Options = Options { reject_doctype: false, xml: sangue.xml.Options { max_entity_declarations: 8u32 } }
+    assert err_code_with(src, opts) is .ExternalEntity
+}
+
+test "security limits stop oversized documents" {
+    let deep = "<opml version=\"2.0\"><head/><body><outline text=\"1\"><outline text=\"2\"><outline text=\"3\"/></outline></outline></body></opml>"
+    assert limit_of(deep, Options { max_outline_depth: 2u32 }) is .Some(LimitKind.Depth)
+    let many = "<opml version=\"2.0\"><head/><body><outline text=\"1\"/><outline text=\"2\"/><outline text=\"3\"/></body></opml>"
+    assert limit_of(many, Options { max_outlines: 2u32 }) is .Some(LimitKind.Outlines)
+    let wide = "<opml version=\"2.0\"><head/><body><outline text=\"1\" a=\"1\" b=\"2\" c=\"3\"/></body></opml>"
+    assert limit_of(wide, Options { max_attributes_per_outline: 2u32 }) is .Some(LimitKind.OutlineAttributes)
+    let big = "<opml version=\"2.0\"><head><title>hello</title></head><body><outline text=\"1\"/></body></opml>"
+    assert limit_of(big, Options { max_field_bytes: 4u32 }) is .Some(LimitKind.FieldBytes)
+    let bigattr = "<opml version=\"2.0\"><head/><body><outline text=\"hello world\"/></body></opml>"
+    assert limit_of(bigattr, Options { max_field_bytes: 4u32 }) is .Some(LimitKind.FieldBytes)
+}
+
+test "strict mode reports spec violations" {
+    let strict: Options = Options { strict: true }
+    let dup_head = "<opml version=\"2.0\"><head/><head/><body><outline text=\"a\"/></body></opml>"
+    assert err_code_with(dup_head, strict) is .DuplicateElement
+    let dup_body = "<opml version=\"2.0\"><head/><body><outline text=\"a\"/></body><body><outline text=\"b\"/></body></opml>"
+    assert err_code_with(dup_body, strict) is .DuplicateElement
+    let dup_title = "<opml version=\"2.0\"><head><title>a</title><title>b</title></head><body><outline text=\"a\"/></body></opml>"
+    assert err_code_with(dup_title, strict) is .DuplicateElement
+    let unknown_head = "<opml version=\"2.0\"><head><description>x</description></head><body><outline text=\"a\"/></body></opml>"
+    assert err_code_with(unknown_head, strict) is .UnknownHeadElement
+    let unexpected_body = "<opml version=\"2.0\"><head/><body><item/><outline text=\"a\"/></body></opml>"
+    assert err_code_with(unexpected_body, strict) is .UnexpectedElement
+    let unexpected_outline = "<opml version=\"2.0\"><head/><body><outline text=\"a\"><item/></outline></body></opml>"
+    assert err_code_with(unexpected_outline, strict) is .UnexpectedElement
+    let unexpected_root = "<opml version=\"2.0\"><head/><body><outline text=\"a\"/></body><extra/></opml>"
+    assert err_code_with(unexpected_root, strict) is .UnexpectedElement
+    let bad_bool = "<opml version=\"2.0\"><head/><body><outline text=\"a\" isComment=\"yes\"/></body></opml>"
+    assert err_code_with(bad_bool, strict) is .InvalidAttribute
+    let bad_int = "<opml version=\"2.0\"><head><windowTop>abc</windowTop></head><body><outline text=\"a\"/></body></opml>"
+    assert err_code_with(bad_int, strict) is .InvalidAttribute
+    let bad_expansion = "<opml version=\"2.0\"><head><expansionState>1,x</expansionState></head><body><outline text=\"a\"/></body></opml>"
+    assert err_code_with(bad_expansion, strict) is .InvalidAttribute
+    let rss_no_url = "<opml version=\"2.0\"><head/><body><outline text=\"a\" type=\"rss\"/></body></opml>"
+    assert err_code_with(rss_no_url, strict) is .MissingAttribute
+    let link_no_url = "<opml version=\"2.0\"><head/><body><outline text=\"a\" type=\"link\"/></body></opml>"
+    assert err_code_with(link_no_url, strict) is .MissingAttribute
+    let empty_body = "<opml version=\"2.0\"><head/><body/></opml>"
+    assert err_code_with(empty_body, strict) is .EmptyBody
+    let lenient_doc: Document = parse(empty_body)?
+    assert lenient_doc.body.is_empty()
+}
+
+test "lenient mode preserves malformed known values" {
+    let src = "<opml version=\"2.0\"><head><windowTop>abc</windowTop><expansionState>1,x</expansionState></head><body><outline text=\"a\" isComment=\"yes\"/></body></opml>"
+    let doc: Document = parse(src)?
+    assert doc.head.window_top is .None
+    assert doc.head.expansion_state is .None
+    assert doc.head.extra.len() == 2u64
+    assert doc.head.extra[0].name == "windowTop" && doc.head.extra[0].value == "abc"
+    assert doc.head.extra[1].name == "expansionState" && doc.head.extra[1].value == "1,x"
+    assert doc.body[0].is_comment is .None
+    assert doc.body[0].attributes.len() == 1u64
+    assert doc.body[0].attributes[0].name == "isComment" && doc.body[0].attributes[0].value == "yes"
+}
+
+test "strict errors carry line and column positions" {
+    let src = "<opml version=\"2.0\">\n<head/>\n<body>\n<outline xmlUrl=\"x\"/>\n</body>\n</opml>"
+    let strict: Options = Options { strict: true }
+    let maybe: Option<Error> = parse_err_with(src, strict)
+    if maybe is .Some(e) {
+        assert e.code is .MissingText
+        assert e.line == 4u64
+        assert e.column > 0u64
+    } else {
+        assert false
+    }
+}
+
+test "parse_bytes supports ISO-8859-1 input" {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(128u64)
+    b.push_str("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><opml version=\"2.0\"><head><title>Caf")
+    b.push_byte(0xE9u8)
+    b.push_str("</title></head><body><outline text=\"Z")
+    b.push_byte(0xFCu8)
+    b.push_str("rich\"/></body></opml>")
+    let doc: Document = parse_bytes(b.view_of())?
+    assert doc.head.title is .Some(t) && t == "Café"
+    assert doc.body[0].text == "Zürich"
+}
+
+test "DOCTYPE inside a comment or processing instruction is not rejected" {
+    let src = "<?xml version=\"1.0\"?><!-- <!DOCTYPE opml> --><?pi DOCTYPE?><opml version=\"2.0\"><head/><body><outline text=\"a\"/></body></opml>"
+    let doc: Document = parse(src)?
+    assert doc.body[0].text == "a"
+}
+
+test "an external entity under Notify policy is rejected by the skipped-entity check" {
+    let src = "<?xml version=\"1.0\"?><!DOCTYPE opml [<!ENTITY ext SYSTEM \"file:///etc/passwd\">]><opml version=\"2.0\"><head><title>&ext;</title></head><body><outline text=\"a\"/></body></opml>"
+    let opts: Options = Options { reject_doctype: false, xml: sangue.xml.Options { max_entity_declarations: 8u32, external_entities: sangue.xml.ExternalEntities.Notify } }
+    assert err_code_with(src, opts) is .ExternalEntity
+}
+
+test "construction helpers and defaults" {
+    let d: Document = Document.new()
+    assert d.version == "2.0" && d.body.is_empty() && d.head.title is .None
+    let o: Outline = Outline.new("hello")
+    assert o.text == "hello" && o.kind is .None && o.children.is_empty()
+    let h: Head = Head.empty()
+    assert h.extra.is_empty() && h.window_top is .None
+    let mapped: Document = Document { version: "1.0", body: [o] }
+    assert mapped.outline_count() == 1u64
+}
