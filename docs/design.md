@@ -7,7 +7,7 @@ This document records the research behind `sangue-opml`, the decisions taken for
 - **OPML 2.0 specification:** <https://opml.org/spec2.opml> (the page is served as OPML in a `jstruct` object and rendered client-side) and its six linked examples: `subscriptionList.opml`, `states.opml`, `simpleScript.opml`, `placesLived.opml`, `directory.opml`, `category.opml`.
 - **Rocket.Outline (Rocket.OPML 0.2.0):** <https://github.com/dodyg/Rocket.Outline> — the C#/.NET OPML client analysed in `src/OPML/`.
 - **Blood house conventions:** `sangue-xml` (XML parser/writer, same author), `sangue-syndication` (RSS/Atom over `sangue-xml`), and `sangue-kdl`.
-- **Blood 0.0.25** language rules from the `blood` skill (`skills/blood/SKILL.md`).
+- **Blood 0.0.28** language rules from the `blood` skill (`skills/blood/SKILL.md`).
 
 ## 2. What OPML 2.0 requires
 

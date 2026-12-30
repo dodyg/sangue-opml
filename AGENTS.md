@@ -59,7 +59,7 @@ let compact: str = sangue.opml.write_with(doc, sangue.opml.WriteOptions { declar
 - Match house style: `///` doc comments, `priv` helpers, `pub` API, `@derive(Eq, Show)` models, `Options` with defaults, `Error` implementing `std.Show`.
 - Update `README.md`, `docs/design.md`, and the skill when the public API or limits change.
 
-## Commands (Windows, Blood 0.0.25+)
+## Commands (Windows, Blood 0.0.28+)
 
 ```powershell
 blood check
