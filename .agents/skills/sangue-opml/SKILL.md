@@ -116,7 +116,7 @@ blood build sangue.opml.cli.main -o .\sangue-opml.exe
 
 ## Working in the sangue-opml repository
 
-From the repository root (Blood 0.0.28+):
+From the repository root (Blood 0.0.29+):
 
 ```powershell
 blood check

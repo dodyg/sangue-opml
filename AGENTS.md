@@ -59,7 +59,7 @@ let compact: str = sangue.opml.write_with(doc, sangue.opml.WriteOptions { declar
 - Match house style: `///` doc comments, `priv` helpers, `pub` API, `@derive(Eq, Show)` models, `Options` with defaults, `Error` implementing `std.Show`.
 - Update `README.md`, `docs/design.md`, and the skill when the public API or limits change.
 
-## Commands (Windows, Blood 0.0.28+)
+## Commands (Windows, Blood 0.0.29+)
 
 ```powershell
 blood check
@@ -70,4 +70,4 @@ blood build sangue.opml.examples.main -o .\sangue-opml-examples.exe
 pwsh -File scripts\verify.ps1
 ```
 
-Notes: `blood test` exits 2 when no test matches a filter; `blood lint` currently prints one advice for the vendored `sangue-xml` source (not ours). The repository's `.gitignore` excludes `.blood/` and built executables.
+Notes: `blood test` exits 2 when no test matches a filter. Under Blood 0.0.29, `blood lint` prints style advice (`default_boilerplate`, `forwarding_twin`, `str_to_bytes_forwarder`) for this library's intentional API forwarders (`parse`, `parse_with`, `write`, `is_rss`, `Options.default`, ...) and a few advices for the vendored `sangue-xml` source; `blood check`, `blood lint`, and `blood test` still exit 0. The repository's `.gitignore` excludes `.blood/` and built executables.
